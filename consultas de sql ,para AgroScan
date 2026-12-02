@@ -1,0 +1,371 @@
+USE AgroScanTF;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 1: Listado general de usuarios con su rol
+-- Qué hace:
+-- Muestra cada usuario registrado junto con el perfil de acceso asignado.
+-------------------------------------------------------------------------
+SELECT
+    U.USU_Id,
+    U.USU_Nombres + ' ' + U.USU_Apellidos AS usuario,
+    U.USU_Correo,
+    U.USU_Telefono,
+    R.ROL_Nombre
+FROM Usuario U
+INNER JOIN Rol R
+    ON U.ROL_Id = R.ROL_Id;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 2: Parcelas con ubicación geográfica completa y tipo de suelo
+-- Qué hace:
+-- Lista cada parcela junto con su agricultor, suelo, distrito, provincia y departamento.
+-------------------------------------------------------------------------
+SELECT
+    P.PAR_Id,
+    P.PAR_Nombre,
+    U.USU_Nombres + ' ' + U.USU_Apellidos AS agricultor,
+    P.PAR_Area,
+    TS.TSU_Nombre AS tipo_suelo,
+    TS.TSU_PHPromedio,
+    DI.DIS_Nombre AS distrito,
+    PR.PRO_Nombre AS provincia,
+    DE.DEP_Nombre AS departamento
+FROM Parcela P
+INNER JOIN Usuario U
+    ON P.USU_Id = U.USU_Id
+INNER JOIN TipoSuelo TS
+    ON P.TSU_Id = TS.TSU_Id
+INNER JOIN Distrito DI
+    ON P.DIS_Id = DI.DIS_Id
+INNER JOIN Provincia PR
+    ON DI.PRO_Id = PR.PRO_Id
+INNER JOIN Departamento DE
+    ON PR.DEP_Id = DE.DEP_Id;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 3: Campañas agrícolas activas con cultivo y categoría
+-- Qué hace:
+-- Filtra las campañas en curso mostrando en qué parcela y cultivo se desarrollan.
+-------------------------------------------------------------------------
+SELECT
+    C.CAM_Id,
+    P.PAR_Nombre,
+    CU.CUL_NombreComun,
+    CU.CUL_NombreCientifico,
+    CC.CAT_Nombre AS categoria,
+    C.CAM_FechaInicio,
+    C.CAM_Estado
+FROM Campana C
+INNER JOIN Parcela P
+    ON C.PAR_Id = P.PAR_Id
+INNER JOIN Cultivo CU
+    ON C.CUL_Id = CU.CUL_Id
+INNER JOIN CategoriaCultivo CC
+    ON CU.CAT_Id = CC.CAT_Id
+WHERE C.CAM_Estado = 'Activa';
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 4: Susceptibilidad de cultivos frente a plagas
+-- Qué hace:
+-- Muestra las plagas que afectan a cada cultivo y su nivel de riesgo asociado.
+-------------------------------------------------------------------------
+SELECT
+    CU.CUL_NombreComun AS cultivo,
+    PL.PLA_NombreComun AS plaga,
+    PL.PLA_NombreCientifico,
+    CP.CPL_NivelRiesgo
+FROM CultivoPlaga CP
+INNER JOIN Cultivo CU
+    ON CP.CUL_Id = CU.CUL_Id
+INNER JOIN Plaga PL
+    ON CP.PLA_Id = PL.PLA_Id
+ORDER BY CU.CUL_NombreComun, CP.CPL_NivelRiesgo;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 5: Detecciones registradas con detalle de captura y parcela
+-- Qué hace:
+-- Obtiene el historial completo de plagas detectadas en imágenes por parcela.
+-------------------------------------------------------------------------
+SELECT
+    D.DET_Id,
+    D.DET_Fecha,
+    P.PAR_Nombre,
+    CU.CUL_NombreComun AS cultivo,
+    PL.PLA_NombreComun AS plaga_detectada,
+    D.DET_Severidad,
+    D.DET_Confianza,
+    CA.CAP_ImagenRuta
+FROM Deteccion D
+INNER JOIN Captura CA
+    ON D.CAP_Id = CA.CAP_Id
+INNER JOIN Campana C
+    ON CA.CAM_Id = C.CAM_Id
+INNER JOIN Parcela P
+    ON C.PAR_Id = P.PAR_Id
+INNER JOIN Cultivo CU
+    ON C.CUL_Id = CU.CUL_Id
+INNER JOIN Plaga PL
+    ON D.PLA_Id = PL.PLA_Id
+ORDER BY D.DET_Fecha DESC;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 6: Recomendaciones emitidas por detección y tratamiento
+-- Qué hace:
+-- Relaciona cada detección de plaga con el tratamiento sugerido y su prioridad.
+-------------------------------------------------------------------------
+SELECT
+    R.REC_Id,
+    R.REC_Fecha,
+    R.REC_Prioridad,
+    PL.PLA_NombreComun AS plaga,
+    T.TRA_Nombre AS tratamiento,
+    T.TRA_Tipo,
+    R.REC_Descripcion
+FROM Recomendacion R
+INNER JOIN Deteccion D
+    ON R.DET_Id = D.DET_Id
+INNER JOIN Plaga PL
+    ON D.PLA_Id = PL.PLA_Id
+INNER JOIN Tratamiento T
+    ON R.TRA_Id = T.TRA_Id;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 7: Insumos agrícolas y dosificación por tratamiento
+-- Qué hace:
+-- Detalla qué insumos comerciales componen cada tratamiento y su dosis por hectárea.
+-------------------------------------------------------------------------
+SELECT
+    T.TRA_Nombre AS tratamiento,
+    T.TRA_Tipo,
+    I.INS_NombreComercial AS insumo,
+    I.INS_IngredienteActivo,
+    I.INS_UnidadMedida,
+    TI.TRI_DosisPorHectarea,
+    I.INS_PrecioReferencial
+FROM TratamientoInsumo TI
+INNER JOIN Tratamiento T
+    ON TI.TRA_Id = T.TRA_Id
+INNER JOIN InsumoAgricola I
+    ON TI.INS_Id = I.INS_Id;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 8: Inventario y precios de venta por comercio agrícola
+-- Qué hace:
+-- Muestra el stock disponible y el precio de cada insumo en los comercios registrados.
+-------------------------------------------------------------------------
+SELECT
+    CO.COM_RazonSocial AS comercio,
+    CO.COM_RUC,
+    DI.DIS_Nombre AS distrito,
+    I.INS_NombreComercial AS insumo,
+    SC.STK_CantidadDisponible,
+    SC.STK_PrecioVenta,
+    I.INS_PrecioReferencial
+FROM StockComercio SC
+INNER JOIN ComercioAgricola CO
+    ON SC.COM_Id = CO.COM_Id
+INNER JOIN Distrito DI
+    ON CO.DIS_Id = DI.DIS_Id
+INNER JOIN InsumoAgricola I
+    ON SC.INS_Id = I.INS_Id
+ORDER BY CO.COM_RazonSocial, I.INS_NombreComercial;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 9: Gasto total y promedio por tratamiento aplicado
+-- Qué hace:
+-- Calcula cuántas veces se ejecutó cada tratamiento y el costo acumulado invertido.
+-------------------------------------------------------------------------
+SELECT
+    T.TRA_Nombre AS tratamiento,
+    COUNT(A.APL_Id) AS veces_aplicado,
+    SUM(ISNULL(A.APL_CostoTotal, 0)) AS costo_total_acumulado,
+    AVG(ISNULL(A.APL_CostoTotal, 0)) AS costo_promedio
+FROM AplicacionTratamiento A
+INNER JOIN Recomendacion R
+    ON A.REC_Id = R.REC_Id
+INNER JOIN Tratamiento T
+    ON R.TRA_Id = T.TRA_Id
+GROUP BY T.TRA_Nombre;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 10: Alertas con total de notificaciones enviadas y entregadas
+-- Qué hace:
+-- Resume cuántas notificaciones generó cada alerta y cuántas llegaron con éxito.
+-------------------------------------------------------------------------
+SELECT
+    AL.ALE_Id,
+    AL.ALE_FechaHora,
+    U.USU_Nombres + ' ' + U.USU_Apellidos AS destinatario,
+    AL.ALE_Estado,
+    AL.ALE_Mensaje,
+    COUNT(NH.NOT_Id) AS total_notificaciones,
+    SUM(CAST(NH.NOT_Entregado AS INT)) AS notificaciones_entregadas
+FROM Alerta AL
+INNER JOIN Usuario U
+    ON AL.USU_Id = U.USU_Id
+LEFT JOIN NotificacionHistorial NH
+    ON AL.ALE_Id = NH.ALE_Id
+GROUP BY AL.ALE_Id, AL.ALE_FechaHora, U.USU_Nombres, U.USU_Apellidos, AL.ALE_Estado, AL.ALE_Mensaje;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 11: Notificaciones fallidas o no entregadas
+-- Qué hace:
+-- Filtra los envíos cuyo estado de entrega es 0 junto con los datos del destinatario.
+-------------------------------------------------------------------------
+SELECT
+    NH.NOT_Id,
+    NH.NOT_Canal,
+    NH.NOT_FechaEnvio,
+    U.USU_Nombres + ' ' + U.USU_Apellidos AS usuario,
+    U.USU_Telefono,
+    AL.ALE_Mensaje
+FROM NotificacionHistorial NH
+INNER JOIN Alerta AL
+    ON NH.ALE_Id = AL.ALE_Id
+INNER JOIN Usuario U
+    ON AL.USU_Id = U.USU_Id
+WHERE NH.NOT_Entregado = 0;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 12: Historial de visitas técnicas de campo
+-- Qué hace:
+-- Lista las inspecciones realizadas por los agrónomos en cada parcela y su diagnóstico.
+-------------------------------------------------------------------------
+SELECT
+    V.VIS_Id,
+    V.VIS_Fecha,
+    P.PAR_Nombre AS parcela,
+    U.USU_Nombres + ' ' + U.USU_Apellidos AS agronomo,
+    V.VIS_DiagnosticoCampo
+FROM VisitaTecnica V
+INNER JOIN Parcela P
+    ON V.PAR_Id = P.PAR_Id
+INNER JOIN Usuario U
+    ON V.USU_IdTecnico = U.USU_Id
+ORDER BY V.VIS_Fecha DESC;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 13: Promedio de temperatura y humedad relativa por parcela
+-- Qué hace:
+-- Agrupa las mediciones climáticas por parcela y calcula sus promedios ambientales.
+-------------------------------------------------------------------------
+SELECT
+    P.PAR_Nombre AS parcela,
+    COUNT(RC.CLI_Id) AS total_lecturas,
+    CAST(AVG(RC.CLI_TemperaturaCelsius) AS DECIMAL(5,2)) AS temp_promedio_c,
+    CAST(AVG(RC.CLI_HumedadRelativa) AS DECIMAL(5,2)) AS humedad_promedio_pct
+FROM RegistroClimatico RC
+INNER JOIN Parcela P
+    ON RC.PAR_Id = P.PAR_Id
+GROUP BY P.PAR_Nombre;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 14: Plagas con mayor incidencia y confianza promedio
+-- Qué hace:
+-- Cuenta cuántas veces fue detectada cada plaga y su porcentaje promedio de confianza.
+-------------------------------------------------------------------------
+SELECT
+    PL.PLA_NombreComun AS plaga,
+    COUNT(D.DET_Id) AS cantidad_detecciones,
+    CAST(AVG(D.DET_Confianza) AS DECIMAL(5,2)) AS confianza_promedio
+FROM Plaga PL
+INNER JOIN Deteccion D
+    ON PL.PLA_Id = D.PLA_Id
+GROUP BY PL.PLA_NombreComun
+HAVING COUNT(D.DET_Id) >= 1
+ORDER BY cantidad_detecciones DESC;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 15: Insumos con precio de venta superior al precio referencial
+-- Qué hace:
+-- Identifica en qué comercios un insumo se vende por encima de su precio base.
+-------------------------------------------------------------------------
+SELECT
+    CO.COM_RazonSocial AS comercio,
+    I.INS_NombreComercial AS insumo,
+    I.INS_PrecioReferencial AS precio_referencial,
+    SC.STK_PrecioVenta AS precio_venta,
+    (SC.STK_PrecioVenta - I.INS_PrecioReferencial) AS diferencia
+FROM StockComercio SC
+INNER JOIN ComercioAgricola CO
+    ON SC.COM_Id = CO.COM_Id
+INNER JOIN InsumoAgricola I
+    ON SC.INS_Id = I.INS_Id
+WHERE I.INS_PrecioReferencial IS NOT NULL
+  AND SC.STK_PrecioVenta > I.INS_PrecioReferencial;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 16: Cultivos sin campañas agrícolas registradas
+-- Qué hace:
+-- Verifica qué cultivos del catálogo aún no han sido sembrados en ninguna campaña.
+-------------------------------------------------------------------------
+SELECT
+    CU.CUL_Id,
+    CU.CUL_NombreComun,
+    CC.CAT_Nombre AS categoria
+FROM Cultivo CU
+INNER JOIN CategoriaCultivo CC
+    ON CU.CAT_Id = CC.CAT_Id
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM Campana C
+    WHERE C.CUL_Id = CU.CUL_Id
+);
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 17: Cantidad de usuarios por rol en el sistema
+-- Qué hace:
+-- Cuenta cuántos usuarios están registrados bajo cada perfil de acceso.
+-------------------------------------------------------------------------
+SELECT
+    R.ROL_Nombre AS rol,
+    COUNT(U.USU_Id) AS cantidad_usuarios
+FROM Rol R
+LEFT JOIN Usuario U
+    ON R.ROL_Id = U.ROL_Id
+GROUP BY R.ROL_Nombre
+ORDER BY cantidad_usuarios DESC;
+GO
+
+-------------------------------------------------------------------------
+-- Consulta 18: Resumen operativo por agricultor
+-- Qué hace:
+-- Muestra parcelas, hectáreas totales, campañas y alertas pendientes por agricultor.
+-------------------------------------------------------------------------
+SELECT
+    U.USU_Id,
+    U.USU_Nombres + ' ' + U.USU_Apellidos AS agricultor,
+    COUNT(DISTINCT P.PAR_Id) AS cantidad_parcelas,
+    SUM(ISNULL(P.PAR_Area, 0)) AS area_total_ha,
+    COUNT(DISTINCT C.CAM_Id) AS cantidad_campanas,
+    COUNT(DISTINCT CASE WHEN AL.ALE_Estado = 'Pendiente' THEN AL.ALE_Id END) AS alertas_pendientes
+FROM Usuario U
+INNER JOIN Rol R
+    ON U.ROL_Id = R.ROL_Id
+LEFT JOIN Parcela P
+    ON U.USU_Id = P.USU_Id
+LEFT JOIN Campana C
+    ON P.PAR_Id = C.PAR_Id
+LEFT JOIN Alerta AL
+    ON U.USU_Id = AL.USU_Id
+WHERE R.ROL_Nombre = 'Agricultor'
+GROUP BY U.USU_Id, U.USU_Nombres, U.USU_Apellidos
+ORDER BY cantidad_parcelas DESC;
+GO
