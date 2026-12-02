@@ -1,11 +1,335 @@
+IF DB_ID(N'AgroScanTF') IS NULL
+BEGIN
+    CREATE DATABASE AgroScanTF;
+END
+GO
 
-USE AgroScan;
+USE AgroScanTF;
 GO
 
 SET NOCOUNT ON;
 GO
 
-/* 1. Catalogos base */
+/* =========================================================
+   1. CATALOGOS BASE Y AUDITORIA
+   ========================================================= */
+CREATE TABLE Departamento (
+    DEP_Id INT IDENTITY(1,1) NOT NULL,
+    DEP_Nombre VARCHAR(60) NOT NULL,
+    CONSTRAINT PK_Departamento PRIMARY KEY (DEP_Id),
+    CONSTRAINT UQ_Departamento_Nombre UNIQUE (DEP_Nombre)
+);
+
+CREATE TABLE Rol (
+    ROL_Id INT IDENTITY(1,1) NOT NULL,
+    ROL_Nombre VARCHAR(40) NOT NULL,
+    ROL_Descripcion VARCHAR(200) NULL,
+    CONSTRAINT PK_Rol PRIMARY KEY (ROL_Id),
+    CONSTRAINT UQ_Rol_Nombre UNIQUE (ROL_Nombre)
+);
+
+CREATE TABLE TipoSuelo (
+    TSU_Id INT IDENTITY(1,1) NOT NULL,
+    TSU_Nombre VARCHAR(60) NOT NULL,
+    TSU_PHPromedio DECIMAL(3,1) NULL,
+    TSU_Descripcion VARCHAR(200) NULL,
+    CONSTRAINT PK_TipoSuelo PRIMARY KEY (TSU_Id),
+    CONSTRAINT UQ_TipoSuelo_Nombre UNIQUE (TSU_Nombre)
+);
+
+CREATE TABLE CategoriaCultivo (
+    CAT_Id INT IDENTITY(1,1) NOT NULL,
+    CAT_Nombre VARCHAR(60) NOT NULL,
+    CAT_Descripcion VARCHAR(200) NULL,
+    CONSTRAINT PK_CategoriaCultivo PRIMARY KEY (CAT_Id),
+    CONSTRAINT UQ_CategoriaCultivo_Nombre UNIQUE (CAT_Nombre)
+);
+
+CREATE TABLE Plaga (
+    PLA_Id INT IDENTITY(1,1) NOT NULL,
+    PLA_NombreComun VARCHAR(100) NOT NULL,
+    PLA_NombreCientifico VARCHAR(150) NULL,
+    PLA_Descripcion VARCHAR(300) NULL,
+    PLA_Sintomas VARCHAR(300) NULL,
+    CONSTRAINT PK_Plaga PRIMARY KEY (PLA_Id),
+    CONSTRAINT UQ_Plaga_NombreComun UNIQUE (PLA_NombreComun)
+);
+
+CREATE TABLE Tratamiento (
+    TRA_Id INT IDENTITY(1,1) NOT NULL,
+    TRA_Nombre VARCHAR(120) NOT NULL,
+    TRA_Tipo VARCHAR(50) NOT NULL,
+    TRA_Descripcion VARCHAR(300) NULL,
+    TRA_Indicaciones VARCHAR(300) NULL,
+    CONSTRAINT PK_Tratamiento PRIMARY KEY (TRA_Id),
+    CONSTRAINT UQ_Tratamiento_Nombre UNIQUE (TRA_Nombre)
+);
+
+CREATE TABLE InsumoAgricola (
+    INS_Id INT IDENTITY(1,1) NOT NULL,
+    INS_NombreComercial VARCHAR(100) NOT NULL,
+    INS_IngredienteActivo VARCHAR(100) NOT NULL,
+    INS_UnidadMedida VARCHAR(30) NOT NULL,
+    INS_PrecioReferencial DECIMAL(8,2) NULL,
+    CONSTRAINT PK_InsumoAgricola PRIMARY KEY (INS_Id),
+    CONSTRAINT UQ_InsumoAgricola UNIQUE (INS_NombreComercial, INS_UnidadMedida)
+);
+
+CREATE TABLE AuditoriaDeteccion (
+    AUD_Id INT IDENTITY(1,1) NOT NULL,
+    DET_Id INT NOT NULL,
+    AUD_Accion VARCHAR(20) NOT NULL,
+    AUD_SeveridadAnterior VARCHAR(20) NULL,
+    AUD_SeveridadNueva VARCHAR(20) NULL,
+    AUD_UsuarioSistema VARCHAR(80) NOT NULL,
+    AUD_FechaCambio DATETIME2(0) NOT NULL CONSTRAINT DF_AuditoriaDeteccion_FechaCambio DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_AuditoriaDeteccion PRIMARY KEY (AUD_Id)
+);
+
+/* =========================================================
+   2. GEOGRAFIA, USUARIOS Y CULTIVOS
+   ========================================================= */
+CREATE TABLE Provincia (
+    PRO_Id INT IDENTITY(1,1) NOT NULL,
+    DEP_Id INT NOT NULL,
+    PRO_Nombre VARCHAR(80) NOT NULL,
+    CONSTRAINT PK_Provincia PRIMARY KEY (PRO_Id),
+    CONSTRAINT UQ_Provincia_Nombre UNIQUE (DEP_Id, PRO_Nombre),
+    CONSTRAINT FK_Provincia_Departamento FOREIGN KEY (DEP_Id) REFERENCES Departamento(DEP_Id)
+);
+
+CREATE TABLE Distrito (
+    DIS_Id INT IDENTITY(1,1) NOT NULL,
+    PRO_Id INT NOT NULL,
+    DIS_Nombre VARCHAR(80) NOT NULL,
+    CONSTRAINT PK_Distrito PRIMARY KEY (DIS_Id),
+    CONSTRAINT UQ_Distrito_Nombre UNIQUE (PRO_Id, DIS_Nombre),
+    CONSTRAINT FK_Distrito_Provincia FOREIGN KEY (PRO_Id) REFERENCES Provincia(PRO_Id)
+);
+
+CREATE TABLE Usuario (
+    USU_Id INT IDENTITY(1,1) NOT NULL,
+    ROL_Id INT NOT NULL,
+    USU_Nombres VARCHAR(80) NOT NULL,
+    USU_Apellidos VARCHAR(80) NOT NULL,
+    USU_Correo VARCHAR(120) NOT NULL,
+    USU_ClaveHash VARCHAR(255) NOT NULL,
+    USU_Telefono VARCHAR(20) NULL,
+    USU_FechaRegistro DATE NOT NULL CONSTRAINT DF_Usuario_FechaRegistro DEFAULT CAST(GETDATE() AS DATE),
+    CONSTRAINT PK_Usuario PRIMARY KEY (USU_Id),
+    CONSTRAINT UQ_Usuario_Correo UNIQUE (USU_Correo),
+    CONSTRAINT FK_Usuario_Rol FOREIGN KEY (ROL_Id) REFERENCES Rol(ROL_Id)
+);
+
+CREATE TABLE Cultivo (
+    CUL_Id INT IDENTITY(1,1) NOT NULL,
+    CAT_Id INT NOT NULL,
+    CUL_NombreComun VARCHAR(80) NOT NULL,
+    CUL_NombreCientifico VARCHAR(120) NULL,
+    CUL_Descripcion VARCHAR(250) NULL,
+    CONSTRAINT PK_Cultivo PRIMARY KEY (CUL_Id),
+    CONSTRAINT UQ_Cultivo_NombreComun UNIQUE (CUL_NombreComun),
+    CONSTRAINT FK_Cultivo_CategoriaCultivo FOREIGN KEY (CAT_Id) REFERENCES CategoriaCultivo(CAT_Id)
+);
+
+/* =========================================================
+   3. RELACIONES N:M, COMERCIOS, PARCELAS Y CLIMA
+   ========================================================= */
+CREATE TABLE CultivoPlaga (
+    CUL_Id INT NOT NULL,
+    PLA_Id INT NOT NULL,
+    CPL_NivelRiesgo VARCHAR(20) NOT NULL,
+    CONSTRAINT PK_CultivoPlaga PRIMARY KEY (CUL_Id, PLA_Id),
+    CONSTRAINT FK_CultivoPlaga_Cultivo FOREIGN KEY (CUL_Id) REFERENCES Cultivo(CUL_Id),
+    CONSTRAINT FK_CultivoPlaga_Plaga FOREIGN KEY (PLA_Id) REFERENCES Plaga(PLA_Id)
+);
+
+CREATE TABLE PlagaTratamiento (
+    PLA_Id INT NOT NULL,
+    TRA_Id INT NOT NULL,
+    CONSTRAINT PK_PlagaTratamiento PRIMARY KEY (PLA_Id, TRA_Id),
+    CONSTRAINT FK_PlagaTratamiento_Plaga FOREIGN KEY (PLA_Id) REFERENCES Plaga(PLA_Id),
+    CONSTRAINT FK_PlagaTratamiento_Tratamiento FOREIGN KEY (TRA_Id) REFERENCES Tratamiento(TRA_Id)
+);
+
+CREATE TABLE TratamientoInsumo (
+    TRA_Id INT NOT NULL,
+    INS_Id INT NOT NULL,
+    TRI_DosisPorHectarea VARCHAR(80) NOT NULL,
+    CONSTRAINT PK_TratamientoInsumo PRIMARY KEY (TRA_Id, INS_Id),
+    CONSTRAINT FK_TratamientoInsumo_Tratamiento FOREIGN KEY (TRA_Id) REFERENCES Tratamiento(TRA_Id),
+    CONSTRAINT FK_TratamientoInsumo_InsumoAgricola FOREIGN KEY (INS_Id) REFERENCES InsumoAgricola(INS_Id)
+);
+
+CREATE TABLE ComercioAgricola (
+    COM_Id INT IDENTITY(1,1) NOT NULL,
+    DIS_Id INT NOT NULL,
+    USU_Id INT NOT NULL,
+    COM_RazonSocial VARCHAR(120) NOT NULL,
+    COM_RUC VARCHAR(11) NOT NULL,
+    COM_Direccion VARCHAR(150) NULL,
+    CONSTRAINT PK_ComercioAgricola PRIMARY KEY (COM_Id),
+    CONSTRAINT UQ_ComercioAgricola_RUC UNIQUE (COM_RUC),
+    CONSTRAINT FK_ComercioAgricola_Distrito FOREIGN KEY (DIS_Id) REFERENCES Distrito(DIS_Id),
+    CONSTRAINT FK_ComercioAgricola_Usuario FOREIGN KEY (USU_Id) REFERENCES Usuario(USU_Id)
+);
+
+CREATE TABLE StockComercio (
+    COM_Id INT NOT NULL,
+    INS_Id INT NOT NULL,
+    STK_CantidadDisponible INT NOT NULL,
+    STK_PrecioVenta DECIMAL(8,2) NOT NULL,
+    CONSTRAINT PK_StockComercio PRIMARY KEY (COM_Id, INS_Id),
+    CONSTRAINT FK_StockComercio_ComercioAgricola FOREIGN KEY (COM_Id) REFERENCES ComercioAgricola(COM_Id),
+    CONSTRAINT FK_StockComercio_InsumoAgricola FOREIGN KEY (INS_Id) REFERENCES InsumoAgricola(INS_Id)
+);
+
+CREATE TABLE Parcela (
+    PAR_Id INT IDENTITY(1,1) NOT NULL,
+    USU_Id INT NOT NULL,
+    DIS_Id INT NOT NULL,
+    TSU_Id INT NOT NULL,
+    PAR_Nombre VARCHAR(80) NOT NULL,
+    PAR_Ubicacion VARCHAR(150) NULL,
+    PAR_Area DECIMAL(10,2) NOT NULL,
+    PAR_Latitud DECIMAL(9,6) NULL,
+    PAR_Longitud DECIMAL(9,6) NULL,
+    CONSTRAINT PK_Parcela PRIMARY KEY (PAR_Id),
+    CONSTRAINT UQ_Parcela_Nombre UNIQUE (USU_Id, PAR_Nombre),
+    CONSTRAINT FK_Parcela_Usuario FOREIGN KEY (USU_Id) REFERENCES Usuario(USU_Id),
+    CONSTRAINT FK_Parcela_Distrito FOREIGN KEY (DIS_Id) REFERENCES Distrito(DIS_Id),
+    CONSTRAINT FK_Parcela_TipoSuelo FOREIGN KEY (TSU_Id) REFERENCES TipoSuelo(TSU_Id)
+);
+
+CREATE TABLE RegistroClimatico (
+    CLI_Id INT IDENTITY(1,1) NOT NULL,
+    PAR_Id INT NOT NULL,
+    CLI_FechaHora DATETIME2(0) NOT NULL,
+    CLI_TemperaturaCelsius DECIMAL(4,1) NOT NULL,
+    CLI_HumedadRelativa DECIMAL(5,2) NOT NULL,
+    CONSTRAINT PK_RegistroClimatico PRIMARY KEY (CLI_Id),
+    CONSTRAINT UQ_Clima_ParFecha UNIQUE (PAR_Id, CLI_FechaHora),
+    CONSTRAINT FK_RegistroClimatico_Parcela FOREIGN KEY (PAR_Id) REFERENCES Parcela(PAR_Id)
+);
+
+CREATE TABLE VisitaTecnica (
+    VIS_Id INT IDENTITY(1,1) NOT NULL,
+    PAR_Id INT NOT NULL,
+    USU_IdTecnico INT NOT NULL,
+    VIS_Fecha DATE NOT NULL,
+    VIS_DiagnosticoCampo VARCHAR(300) NULL,
+    CONSTRAINT PK_VisitaTecnica PRIMARY KEY (VIS_Id),
+    CONSTRAINT UQ_Visita UNIQUE (PAR_Id, USU_IdTecnico, VIS_Fecha),
+    CONSTRAINT FK_VisitaTecnica_Parcela FOREIGN KEY (PAR_Id) REFERENCES Parcela(PAR_Id),
+    CONSTRAINT FK_VisitaTecnica_Usuario FOREIGN KEY (USU_IdTecnico) REFERENCES Usuario(USU_Id)
+);
+
+/* =========================================================
+   4. CAMPANAS, CAPTURAS, DETECCIONES, ALERTAS Y TRATAMIENTOS
+   ========================================================= */
+CREATE TABLE Campana (
+    CAM_Id INT IDENTITY(1,1) NOT NULL,
+    PAR_Id INT NOT NULL,
+    CUL_Id INT NOT NULL,
+    CAM_FechaInicio DATE NOT NULL,
+    CAM_FechaFin DATE NULL,
+    CAM_Estado VARCHAR(20) NOT NULL CONSTRAINT DF_Campana_Estado DEFAULT 'Activa',
+    CONSTRAINT PK_Campana PRIMARY KEY (CAM_Id),
+    CONSTRAINT UQ_Campana UNIQUE (PAR_Id, CUL_Id, CAM_FechaInicio),
+    CONSTRAINT FK_Campana_Parcela FOREIGN KEY (PAR_Id) REFERENCES Parcela(PAR_Id),
+    CONSTRAINT FK_Campana_Cultivo FOREIGN KEY (CUL_Id) REFERENCES Cultivo(CUL_Id)
+);
+
+CREATE TABLE Captura (
+    CAP_Id INT IDENTITY(1,1) NOT NULL,
+    CAM_Id INT NOT NULL,
+    CAP_FechaHora DATETIME2(0) NOT NULL CONSTRAINT DF_Captura_FechaHora DEFAULT SYSDATETIME(),
+    CAP_ImagenRuta VARCHAR(255) NOT NULL,
+    CAP_Observacion VARCHAR(250) NULL,
+    CONSTRAINT PK_Captura PRIMARY KEY (CAP_Id),
+    CONSTRAINT FK_Captura_Campana FOREIGN KEY (CAM_Id) REFERENCES Campana(CAM_Id)
+);
+
+CREATE TABLE Deteccion (
+    DET_Id INT IDENTITY(1,1) NOT NULL,
+    CAP_Id INT NOT NULL,
+    PLA_Id INT NOT NULL,
+    DET_Severidad VARCHAR(20) NOT NULL,
+    DET_Confianza DECIMAL(5,2) NOT NULL,
+    DET_Fecha DATETIME2(0) NOT NULL CONSTRAINT DF_Deteccion_Fecha DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_Deteccion PRIMARY KEY (DET_Id),
+    CONSTRAINT UQ_Deteccion_CapPla UNIQUE (CAP_Id, PLA_Id),
+    CONSTRAINT FK_Deteccion_Captura FOREIGN KEY (CAP_Id) REFERENCES Captura(CAP_Id),
+    CONSTRAINT FK_Deteccion_Plaga FOREIGN KEY (PLA_Id) REFERENCES Plaga(PLA_Id)
+);
+
+CREATE TABLE Alerta (
+    ALE_Id INT IDENTITY(1,1) NOT NULL,
+    DET_Id INT NOT NULL,
+    USU_Id INT NOT NULL,
+    ALE_Mensaje VARCHAR(250) NOT NULL,
+    ALE_FechaHora DATETIME2(0) NOT NULL CONSTRAINT DF_Alerta_FechaHora DEFAULT SYSDATETIME(),
+    ALE_Estado VARCHAR(20) NOT NULL CONSTRAINT DF_Alerta_Estado DEFAULT 'Pendiente',
+    CONSTRAINT PK_Alerta PRIMARY KEY (ALE_Id),
+    CONSTRAINT UQ_Alerta_DetUsu UNIQUE (DET_Id, USU_Id),
+    CONSTRAINT FK_Alerta_Deteccion FOREIGN KEY (DET_Id) REFERENCES Deteccion(DET_Id),
+    CONSTRAINT FK_Alerta_Usuario FOREIGN KEY (USU_Id) REFERENCES Usuario(USU_Id)
+);
+
+CREATE TABLE NotificacionHistorial (
+    NOT_Id INT IDENTITY(1,1) NOT NULL,
+    ALE_Id INT NOT NULL,
+    NOT_Canal VARCHAR(30) NOT NULL,
+    NOT_FechaEnvio DATETIME2(0) NOT NULL CONSTRAINT DF_NotificacionHistorial_FechaEnvio DEFAULT SYSDATETIME(),
+    NOT_Entregado BIT NOT NULL CONSTRAINT DF_NotificacionHistorial_Entregado DEFAULT 0,
+    CONSTRAINT PK_NotificacionHistorial PRIMARY KEY (NOT_Id),
+    CONSTRAINT FK_NotificacionHistorial_Alerta FOREIGN KEY (ALE_Id) REFERENCES Alerta(ALE_Id)
+);
+
+CREATE TABLE Recomendacion (
+    REC_Id INT IDENTITY(1,1) NOT NULL,
+    DET_Id INT NOT NULL,
+    TRA_Id INT NOT NULL,
+    REC_Descripcion VARCHAR(300) NULL,
+    REC_Fecha DATETIME2(0) NOT NULL CONSTRAINT DF_Recomendacion_Fecha DEFAULT SYSDATETIME(),
+    REC_Prioridad VARCHAR(20) NOT NULL,
+    CONSTRAINT PK_Recomendacion PRIMARY KEY (REC_Id),
+    CONSTRAINT UQ_Recomendacion_DetTra UNIQUE (DET_Id, TRA_Id),
+    CONSTRAINT FK_Recomendacion_Deteccion FOREIGN KEY (DET_Id) REFERENCES Deteccion(DET_Id),
+    CONSTRAINT FK_Recomendacion_Tratamiento FOREIGN KEY (TRA_Id) REFERENCES Tratamiento(TRA_Id)
+);
+
+CREATE TABLE AplicacionTratamiento (
+    APL_Id INT IDENTITY(1,1) NOT NULL,
+    REC_Id INT NOT NULL,
+    APL_FechaAplicacion DATE NOT NULL,
+    APL_CostoTotal DECIMAL(10,2) NULL,
+    APL_EfectividadObservada VARCHAR(30) NOT NULL CONSTRAINT DF_AplicacionTratamiento_Efectividad DEFAULT 'En evaluacion',
+    CONSTRAINT PK_AplicacionTratamiento PRIMARY KEY (APL_Id),
+    CONSTRAINT FK_AplicacionTratamiento_Recomendacion FOREIGN KEY (REC_Id) REFERENCES Recomendacion(REC_Id)
+);
+
+/* =========================================================
+   5. INDICES
+   ========================================================= */
+CREATE NONCLUSTERED INDEX IX_Comercio_Distrito ON ComercioAgricola (DIS_Id ASC);
+CREATE NONCLUSTERED INDEX IX_Parcela_Usuario ON Parcela (USU_Id ASC);
+CREATE NONCLUSTERED INDEX IX_Parcela_Distrito ON Parcela (DIS_Id ASC);
+CREATE NONCLUSTERED INDEX IX_Clima_Parcela ON RegistroClimatico (PAR_Id ASC, CLI_FechaHora ASC);
+CREATE NONCLUSTERED INDEX IX_Visita_Parcela ON VisitaTecnica (PAR_Id ASC, VIS_Fecha ASC);
+CREATE NONCLUSTERED INDEX IX_Campana_Parcela ON Campana (PAR_Id ASC, CAM_Estado ASC);
+CREATE NONCLUSTERED INDEX IX_Captura_Campana ON Captura (CAM_Id ASC, CAP_FechaHora ASC);
+CREATE NONCLUSTERED INDEX IX_Deteccion_Plaga ON Deteccion (PLA_Id ASC);
+CREATE NONCLUSTERED INDEX IX_Alerta_Usuario ON Alerta (USU_Id ASC, ALE_Estado ASC);
+CREATE NONCLUSTERED INDEX IX_Notificacion_Ale ON NotificacionHistorial (ALE_Id ASC);
+CREATE NONCLUSTERED INDEX IX_Recomendacion_Tra ON Recomendacion (TRA_Id ASC);
+GO
+
+/* =========================================================
+   6. CARGA INICIAL DE DATOS
+   ========================================================= */
+
+/* 6.1 Catalogos base */
 IF NOT EXISTS (SELECT 1 FROM Rol WHERE ROL_Nombre = 'Agricultor')
 INSERT INTO Rol (ROL_Nombre, ROL_Descripcion) VALUES
  ('Agricultor',  'Registra parcelas, campanas y capturas; recibe alertas y recomendaciones'),
@@ -25,7 +349,7 @@ INSERT INTO CategoriaCultivo (CAT_Nombre, CAT_Descripcion) VALUES
  ('Frutales',   'Palto, vid, mango'),
  ('Hortalizas', 'Tomate, cebolla, zanahoria');
 
-/* 2. Geografia */
+/* 6.2 Geografia */
 DECLARE @DepJunin INT, @DepLima INT, @DepCusco INT, @DepAyacucho INT;
 
 SELECT @DepJunin = DEP_Id FROM Departamento WHERE DEP_Nombre = 'Junin';
@@ -106,7 +430,7 @@ IF @DisWanchaq IS NULL BEGIN INSERT INTO Distrito (PRO_Id, DIS_Nombre) VALUES (@
 SELECT @DisAyacucho = DIS_Id FROM Distrito WHERE DIS_Nombre = 'Ayacucho' AND PRO_Id = @ProHuamanga;
 IF @DisAyacucho IS NULL BEGIN INSERT INTO Distrito (PRO_Id, DIS_Nombre) VALUES (@ProHuamanga, 'Ayacucho'); SET @DisAyacucho = SCOPE_IDENTITY(); END
 
-/* 3. Usuarios */
+/* 6.3 Usuarios */
 DECLARE @RolAgri INT = (SELECT ROL_Id FROM Rol WHERE ROL_Nombre = 'Agricultor');
 DECLARE @RolAgro INT = (SELECT ROL_Id FROM Rol WHERE ROL_Nombre = 'Agronomo');
 DECLARE @RolCome INT = (SELECT ROL_Id FROM Rol WHERE ROL_Nombre = 'Comerciante');
@@ -129,7 +453,7 @@ DECLARE @UsuEnri   INT = (SELECT USU_Id FROM Usuario WHERE USU_Correo = 'enrique
 DECLARE @UsuJulia  INT = (SELECT USU_Id FROM Usuario WHERE USU_Correo = 'julia.rivas@example.com');
 DECLARE @UsuManuel INT = (SELECT USU_Id FROM Usuario WHERE USU_Correo = 'manuel.yupanqui@example.com');
 
-/* 4. Cultivos, plagas y susceptibilidad */
+/* 6.4 Cultivos, plagas y susceptibilidad */
 DECLARE @CatTub INT = (SELECT CAT_Id FROM CategoriaCultivo WHERE CAT_Nombre = 'Tuberculos');
 DECLARE @CatCer INT = (SELECT CAT_Id FROM CategoriaCultivo WHERE CAT_Nombre = 'Cereales');
 DECLARE @CatFru INT = (SELECT CAT_Id FROM CategoriaCultivo WHERE CAT_Nombre = 'Frutales');
@@ -137,11 +461,11 @@ DECLARE @CatHor INT = (SELECT CAT_Id FROM CategoriaCultivo WHERE CAT_Nombre = 'H
 
 IF NOT EXISTS (SELECT 1 FROM Cultivo WHERE CUL_NombreComun = 'Papa')
 INSERT INTO Cultivo (CAT_Id, CUL_NombreComun, CUL_NombreCientifico, CUL_Descripcion) VALUES
- (@CatTub, 'Papa',          'Solanum tuberosum',  'Tuberculo andino de alta importancia alimentaria'),
- (@CatCer, 'Maiz amilaceo', 'Zea mays',           'Cereal de grano blando cultivado en la sierra'),
- (@CatFru, 'Palto',         'Persea americana',   'Frutal de exportacion'),
+ (@CatTub, 'Papa',          'Solanum tuberosum',   'Tuberculo andino de alta importancia alimentaria'),
+ (@CatCer, 'Maiz amilaceo', 'Zea mays',            'Cereal de grano blando cultivado en la sierra'),
+ (@CatFru, 'Palto',         'Persea americana',    'Frutal de exportacion'),
  (@CatHor, 'Tomate',        'Solanum lycopersicum','Hortaliza de fruto'),
- (@CatHor, 'Cebolla',       'Allium cepa',        'Hortaliza de bulbo');
+ (@CatHor, 'Cebolla',       'Allium cepa',         'Hortaliza de bulbo');
 
 IF NOT EXISTS (SELECT 1 FROM Plaga WHERE PLA_NombreComun = 'Rancha de la papa')
 INSERT INTO Plaga (PLA_NombreComun, PLA_NombreCientifico, PLA_Descripcion, PLA_Sintomas) VALUES
@@ -177,16 +501,16 @@ FROM (VALUES
 ) v(c,p,r)
 WHERE NOT EXISTS (SELECT 1 FROM CultivoPlaga cp WHERE cp.CUL_Id = v.c AND cp.PLA_Id = v.p);
 
-/* 5. Tratamientos, insumos y relaciones */
+/* 6.5 Tratamientos, insumos y relaciones */
 IF NOT EXISTS (SELECT 1 FROM Tratamiento WHERE TRA_Nombre = 'Fungicida sistemico anti-rancha')
 INSERT INTO Tratamiento (TRA_Nombre, TRA_Tipo, TRA_Descripcion, TRA_Indicaciones) VALUES
- ('Fungicida sistemico anti-rancha',         'Quimico',   'Control quimico preventivo y curativo de la rancha',  'Aplicar al follaje y repetir segun humedad del ambiente'),
- ('Control biologico con Beauveria bassiana','Biologico', 'Hongo entomopatogeno para controlar gorgojos',        'Aplicar al suelo en horas de baja radiacion solar'),
- ('Trampas cromaticas amarillas',            'Cultural',  'Captura de insectos voladores',                       'Instalar a la altura del cultivo y revisar semanalmente'),
- ('Insecticida con imidacloprid',            'Quimico',   'Control quimico de insectos chupadores',              'Usar en rotacion para evitar resistencia'),
- ('Bacillus thuringiensis',                  'Biologico', 'Bioinsecticida contra larvas de lepidopteros',        'Aplicar al cogollo en estadios larvales tempranos'),
- ('Extracto de ajo y aji',                   'Organico',  'Repelente de bajo costo para insectos blandos',       'Aplicar en las tardes y repetir cada 7 dias'),
- ('Rotacion de cultivos y aporque',          'Cultural',  'Practica de manejo que reduce la presion de plagas',  'Planificar la rotacion antes de la siguiente campana');
+ ('Fungicida sistemico anti-rancha',          'Quimico',   'Control quimico preventivo y curativo de la rancha',  'Aplicar al follaje y repetir segun humedad del ambiente'),
+ ('Control biologico con Beauveria bassiana', 'Biologico', 'Hongo entomopatogeno para controlar gorgojos',        'Aplicar al suelo en horas de baja radiacion solar'),
+ ('Trampas cromaticas amarillas',             'Cultural',  'Captura de insectos voladores',                       'Instalar a la altura del cultivo y revisar semanalmente'),
+ ('Insecticida con imidacloprid',             'Quimico',   'Control quimico de insectos chupadores',              'Usar en rotacion para evitar resistencia'),
+ ('Bacillus thuringiensis',                   'Biologico', 'Bioinsecticida contra larvas de lepidopteros',        'Aplicar al cogollo en estadios larvales tempranos'),
+ ('Extracto de ajo y aji',                    'Organico',  'Repelente de bajo costo para insectos blandos',       'Aplicar en las tardes y repetir cada 7 dias'),
+ ('Rotacion de cultivos y aporque',           'Cultural',  'Practica de manejo que reduce la presion de plagas',  'Planificar la rotacion antes de la siguiente campana');
 
 DECLARE @TraFung INT = (SELECT TRA_Id FROM Tratamiento WHERE TRA_Nombre = 'Fungicida sistemico anti-rancha');
 DECLARE @TraBeau INT = (SELECT TRA_Id FROM Tratamiento WHERE TRA_Nombre = 'Control biologico con Beauveria bassiana');
@@ -208,12 +532,12 @@ WHERE NOT EXISTS (SELECT 1 FROM PlagaTratamiento pt WHERE pt.PLA_Id = v.p AND pt
 
 IF NOT EXISTS (SELECT 1 FROM InsumoAgricola WHERE INS_NombreComercial = 'Confidor 350 SC')
 INSERT INTO InsumoAgricola (INS_NombreComercial, INS_IngredienteActivo, INS_UnidadMedida, INS_PrecioReferencial) VALUES
- ('Confidor 350 SC',         'Imidacloprid',           'Litro',        185.00),
- ('Ridomil Gold MZ 68 WP',   'Metalaxil-M + Mancozeb', 'Bolsa 1 Kg',    92.00),
- ('Biobeauveria',            'Beauveria bassiana',     'Litro',         70.00),
- ('Dipel DF',                'Bacillus thuringiensis', 'Bolsa 500 g',   68.00),
- ('Trampa adhesiva amarilla', 'Pegamento entomologico','Paquete x 10',  25.00),
- ('Extracto ajo-aji',        'Capsaicina y alicina',   'Litro',         30.00);
+ ('Confidor 350 SC',          'Imidacloprid',            'Litro',        185.00),
+ ('Ridomil Gold MZ 68 WP',    'Metalaxil-M + Mancozeb',  'Bolsa 1 Kg',    92.00),
+ ('Biobeauveria',             'Beauveria bassiana',      'Litro',         70.00),
+ ('Dipel DF',                 'Bacillus thuringiensis',  'Bolsa 500 g',   68.00),
+ ('Trampa adhesiva amarilla',  'Pegamento entomologico', 'Paquete x 10',  25.00),
+ ('Extracto ajo-aji',         'Capsaicina y alicina',    'Litro',         30.00);
 
 DECLARE @InsConf INT = (SELECT INS_Id FROM InsumoAgricola WHERE INS_NombreComercial = 'Confidor 350 SC');
 DECLARE @InsRido INT = (SELECT INS_Id FROM InsumoAgricola WHERE INS_NombreComercial = 'Ridomil Gold MZ 68 WP');
@@ -230,7 +554,7 @@ FROM (VALUES
 ) v(t,i,d)
 WHERE NOT EXISTS (SELECT 1 FROM TratamientoInsumo ti WHERE ti.TRA_Id = v.t AND ti.INS_Id = v.i);
 
-/* 6. Comercios y stock */
+/* 6.6 Comercios y stock */
 IF NOT EXISTS (SELECT 1 FROM ComercioAgricola WHERE COM_RUC = '20601234567')
 INSERT INTO ComercioAgricola (DIS_Id, USU_Id, COM_RazonSocial, COM_RUC, COM_Direccion) VALUES
  (@DisHuancayo, @UsuJulia,  'Agroservicios Rivas S.A.C.',    '20601234567', 'Jr. Real 345, Huancayo'),
@@ -250,7 +574,7 @@ FROM (VALUES
 ) v(c,i,cant,precio)
 WHERE NOT EXISTS (SELECT 1 FROM StockComercio sc WHERE sc.COM_Id = v.c AND sc.INS_Id = v.i);
 
-/* 7. Parcelas, campanas, clima y visitas */
+/* 6.7 Parcelas, campanas, clima y visitas */
 DECLARE @SueloFrancoArc INT = (SELECT TSU_Id FROM TipoSuelo WHERE TSU_Nombre = 'Franco Arcilloso');
 DECLARE @SueloFrancoAre INT = (SELECT TSU_Id FROM TipoSuelo WHERE TSU_Nombre = 'Franco Arenoso');
 DECLARE @SueloLimoso    INT = (SELECT TSU_Id FROM TipoSuelo WHERE TSU_Nombre = 'Limoso');
@@ -295,7 +619,7 @@ INSERT INTO VisitaTecnica (PAR_Id, USU_IdTecnico, VIS_Fecha, VIS_DiagnosticoCamp
  (@ParMira, @UsuEnri,  '2026-10-10', 'Gusano cogollero en estado larval temprano; aplicar bioinsecticida'),
  (@ParRosa, @UsuZoila, '2026-10-20', 'Seguimiento: control parcial de rancha, mantener monitoreo');
 
-/* 8. Capturas y detecciones */
+/* 6.8 Capturas y detecciones */
 IF NOT EXISTS (SELECT 1 FROM Captura WHERE CAP_ImagenRuta = '/media/capturas/c001.jpg')
 INSERT INTO Captura (CAM_Id, CAP_FechaHora, CAP_ImagenRuta, CAP_Observacion) VALUES
  (@CamRosaAct, '2026-10-05 08:30:00', '/media/capturas/c001.jpg', 'Hojas con manchas oscuras y bordes acuosos'),
@@ -326,7 +650,7 @@ DECLARE @Det4 INT = (SELECT DET_Id FROM Deteccion WHERE CAP_Id = @Cap4 AND PLA_I
 DECLARE @Det5 INT = (SELECT DET_Id FROM Deteccion WHERE CAP_Id = @Cap5 AND PLA_Id = @PlaTrip);
 DECLARE @Det6 INT = (SELECT DET_Id FROM Deteccion WHERE CAP_Id = @Cap4 AND PLA_Id = @PlaPulg);
 
-/* 9. Recomendaciones, aplicaciones, alertas y notificaciones */
+/* 6.9 Recomendaciones, aplicaciones, alertas y notificaciones */
 IF NOT EXISTS (SELECT 1 FROM Recomendacion WHERE DET_Id = @Det1 AND TRA_Id = @TraFung)
 INSERT INTO Recomendacion (DET_Id, TRA_Id, REC_Descripcion, REC_Fecha, REC_Prioridad) VALUES
  (@Det1, @TraFung, 'Aplicar fungicida sistemico y proteger el follaje',  '2026-10-05 08:35:00', 'Urgente'),
@@ -373,6 +697,6 @@ INSERT INTO NotificacionHistorial (ALE_Id, NOT_Canal, NOT_FechaEnvio, NOT_Entreg
  (@Ale4, 'Push',     '2026-10-08 10:06:10', 1),
  (@Ale5, 'WhatsApp', '2026-10-15 07:51:10', 1);
 
-/* 10. Prueba del trigger de auditoria */
+/* 6.10 Prueba de actualizacion en Deteccion */
 UPDATE Deteccion SET DET_Severidad = 'Critica' WHERE DET_Id = @Det1;
 GO
