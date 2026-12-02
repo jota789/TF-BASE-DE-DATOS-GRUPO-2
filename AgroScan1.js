@@ -1,8 +1,6 @@
 /* =====================================================================
    AgroScan - Base de datos no relacional (MongoDB)
-   Creacion de colecciones con validacion $jsonSchema, indices y carga
-   de datos de ejemplo. Ejecutar con mongosh:  mongosh AgroScan_mongodb.js
-   ===================================================================== */
+
 use("AgroScan");
 
 /* Reinicio idempotente: elimina las colecciones si ya existen */
