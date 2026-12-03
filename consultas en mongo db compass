@@ -1,0 +1,164 @@
+use("AgroScan");
+
+/* =====================================================================
+   1. Parcelas con campana activa y su ultima visita tecnica
+   ===================================================================== */
+db.parcelas.aggregate([
+  { $match: { campana_activa: { $exists: true,$ne: null } } },
+  {
+    $project: {
+      _id: 0,
+      parcela: "$nombre",
+      propietario: "$propietario_nombre",
+      cultivo_activo: "$campana_activa.cultivo",
+      area_ha: 1,
+      ultima_visita: { $arrayElemAt: ["$visitas_tecnicas", -1] }
+    }
+  }
+]);
+
+/* =====================================================================
+   2. Alertas pendientes con notificaciones no entregadas por canal
+   ===================================================================== */
+db.alertas.aggregate([
+  { $match: { estado: "Pendiente" } },
+  { $unwind: "$notificaciones" },
+  { $match: { "notificaciones.entregado": false } },
+  {
+    $project: {
+      _id: 0,
+      usuario: "$usuario_nombre",
+      mensaje: 1,
+      fecha_hora: 1,
+      canal_fallido: "$notificaciones.canal",
+      fecha_envio: "$notificaciones.fecha_envio"
+    }
+  }
+]);
+
+/* =====================================================================
+   3. Costo total invertido en aplicaciones de tratamiento por campana
+   ===================================================================== */
+db.capturas.aggregate([
+  { $unwind: "$detecciones" },
+  { $unwind: "$detecciones.recomendaciones" },
+  { $unwind: "$detecciones.recomendaciones.aplicaciones" },
+  {
+    $group: {
+      _id: "$campana_id",
+      total_aplicaciones: { $sum: 1 },
+      costo_total: { $sum: "$detecciones.recomendaciones.aplicaciones.costo_total" }
+    }
+  },
+  {
+    $lookup: {
+      from: "campanas",
+      localField: "_id",
+      foreignField: "_id",
+      as: "campana"
+    }
+  },
+  { $unwind: "$campana" },
+  {
+    $project: {
+      _id: 0,
+      campana_id: "$_id",
+      parcela: "$campana.parcela_nombre",
+      cultivo: "$campana.cultivo.nombre_comun",
+      estado: "$campana.estado",
+      total_aplicaciones: 1,
+      costo_total: 1
+    }
+  }
+]);
+
+/* =====================================================================
+   4. Plagas detectadas con mayor confianza promedio y severidad
+   ===================================================================== */
+db.capturas.aggregate([
+  { $unwind: "$detecciones" },
+  {
+    $group: {
+      _id: "$detecciones.plaga.nombre_comun",
+      total_detecciones: { $sum: 1 },
+      confianza_promedio: { $avg: "$detecciones.confianza" },
+      severidades: { $addToSet: "$detecciones.severidad" }
+    }
+  },
+  { $sort: { confianza_promedio: -1 } }, {$project: {
+      _id: 0,
+      plaga: "$_id",
+      total_detecciones: 1,
+      confianza_promedio: { $round: ["$confianza_promedio", 2] },
+      severidades: 1
+    }
+  }
+]);
+
+/* =====================================================================
+   5. Comercios con stock disponible para tratar una plaga especifica
+   ===================================================================== */
+db.plagas.aggregate([
+  { $match: { nombre_comun: "Rancha de la papa" } },
+  { $unwind: "$tratamientos_validos" },
+  {
+    $lookup: {
+      from: "tratamientos",
+      localField: "tratamientos_validos.tratamiento_id",
+      foreignField: "_id",
+      as: "tratamiento_doc"
+    }
+  },
+  { $unwind: "$tratamiento_doc" },
+  { $unwind: "$tratamiento_doc.insumos" },
+  {
+    $lookup: {
+      from: "comercios",
+      localField: "tratamiento_doc.insumos.insumo_id",
+      foreignField: "stock.insumo_id",
+      as: "comercios_con_stock"
+    }
+  },
+  { $unwind: "$comercios_con_stock" },
+  { $unwind: "$comercios_con_stock.stock" },
+  {
+    $match: {
+      $expr: {$and: [
+          { $eq: ["$comercios_con_stock.stock.insumo_id", "$tratamiento_doc.insumos.insumo_id"] },
+          { $gt: ["$comercios_con_stock.stock.cantidad_disponible", 0] }
+        ]
+      }
+    }
+  },
+  {
+    $project: {
+      _id: 0,
+      plaga: "$nombre_comun",
+      tratamiento: "$tratamiento_doc.nombre",
+      insumo: "$tratamiento_doc.insumos.nombre_comercial",
+      dosis_ha: "$tratamiento_doc.insumos.dosis_por_hectarea",
+      comercio: "$comercios_con_stock.razon_social",
+      departamento: "$comercios_con_stock.ubicacion.departamento",
+      stock_disponible: "$comercios_con_stock.stock.cantidad_disponible",
+      precio_venta: "$comercios_con_stock.stock.precio_venta"
+    }
+  }
+]);
+
+/* =====================================================================
+   6. Dias con humedad promedio alta (> 75%) y su parcela
+   ===================================================================== */
+db.registros_climaticos.aggregate([
+  { $match: { "resumen.hum_prom": { $gt: 75 } } }, {$lookup: {
+      from: "parcelas",
+      localField: "parcela_id",
+      foreignField: "_id",
+      as: "parcela"
+    }
+  },
+  { $unwind: "$parcela" },
+  {
+    $project: {
+      _id: 0,
+      parcela: "$parcela.nombre",
+      propietario: "$parcela.propi
